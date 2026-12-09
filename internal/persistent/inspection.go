@@ -63,7 +63,10 @@ type Inspector struct {
 // logger: logger instance for logging (can be nil)
 // db: database implementation provided by caller (can be nil for memory-only caching)
 // vddkLibDir: path to VDDK library directory (required, cannot be empty)
-func NewInspector(virtInspectorPath string, virtV2vInspectorPath string, timeout time.Duration, credentials Credentials, logger *logrus.Logger, db DB, vddkLibDir string) (*Inspector, error) {
+// noFstrimSupport: whether the installed virt-v2v-inspector accepts --no-fstrim
+// (the flag is a downstream addition; upstream builds reject it). Optional,
+// defaults to false (flag omitted).
+func NewInspector(virtInspectorPath string, virtV2vInspectorPath string, timeout time.Duration, credentials Credentials, logger *logrus.Logger, db DB, vddkLibDir string, noFstrimSupport bool) (*Inspector, error) {
 	// Set VDDK library directory for internal use
 	// Caller must provide vddkLibDir - no fallback to default locations
 	vddk.SetLibDir(vddkLibDir)
@@ -76,7 +79,7 @@ func NewInspector(virtInspectorPath string, virtV2vInspectorPath string, timeout
 
 	return &Inspector{
 		virtInspector:      inspection.NewVirtInspector(virtInspectorPath, timeout, logger),
-		virtV2vInspector:   inspection.NewVirtV2vInspector(virtV2vInspectorPath, logger),
+		virtV2vInspector:   inspection.NewVirtV2vInspector(virtV2vInspectorPath, logger, noFstrimSupport),
 		db:                 db,
 		credentials:        credentials,
 		tlsConfig:          tlsConfig,

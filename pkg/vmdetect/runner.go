@@ -50,6 +50,12 @@ type DetectorConfig struct {
 	// (e.g. "no_verify=1" or "cacert=/path/to/ca-bundle.crt").
 	// Optional; defaults to "no_verify=1". Only used when a Detect call sets RunVirtV2v.
 	SSLVerify *string
+
+	// NoFstrimSupport reports whether the installed virt-v2v-inspector binary
+	// accepts --no-fstrim. The flag is a downstream addition; upstream builds
+	// (e.g. CentOS Stream 9's virt-v2v 2.7) reject it with "unrecognized
+	// option". Optional; defaults to false, which omits the flag.
+	NoFstrimSupport *bool
 }
 
 // NewDetector creates a new Detector with an internally managed inspector instance
@@ -102,6 +108,11 @@ func NewDetector(config DetectorConfig) (*Detector, error) {
 		timeout = *config.Timeout
 	}
 
+	noFstrimSupport := false
+	if config.NoFstrimSupport != nil {
+		noFstrimSupport = *config.NoFstrimSupport
+	}
+
 	// Create the inspector internally
 	inspector, err := persistent.NewInspector(
 		virtInspectorPath,
@@ -111,6 +122,7 @@ func NewDetector(config DetectorConfig) (*Detector, error) {
 		config.Logger,
 		config.DB,
 		config.VDDKLibDir,
+		noFstrimSupport,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create inspector: %w", err)
