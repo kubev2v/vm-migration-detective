@@ -32,18 +32,34 @@ func shouldLogVirtV2vLine(line string) bool {
 type VirtV2vInspector struct {
 	virtV2vInspectorPath string
 	logger               *logrus.Logger
+	noFstrimSupport      bool
 }
 
 // NewVirtV2vInspector creates a new VirtV2vInspector instance. The process runs
 // until its caller's context is cancelled.
-func NewVirtV2vInspector(virtV2vInspectorPath string, logger *logrus.Logger) *VirtV2vInspector {
+// noFstrimSupport: pass --no-fstrim to virt-v2v-inspector only when the
+// installed binary supports it (the flag is a downstream addition; upstream
+// builds such as CentOS Stream 9's virt-v2v 2.7 reject it). The caller is
+// responsible for detecting support; it defaults to false (flag omitted).
+func NewVirtV2vInspector(virtV2vInspectorPath string, logger *logrus.Logger, noFstrimSupport bool) *VirtV2vInspector {
 	if virtV2vInspectorPath == "" {
 		virtV2vInspectorPath = "virt-v2v-inspector" // Use system PATH
 	}
 	return &VirtV2vInspector{
 		virtV2vInspectorPath: virtV2vInspectorPath,
 		logger:               logger,
+		noFstrimSupport:      noFstrimSupport,
 	}
+}
+
+// addRelabelFlags adds flags that suppress post-conversion guest changes.
+// --no-fstrim is only supported by downstream virt-v2v builds (and newer
+// upstream ones such as CentOS Stream 10's 2.13.8); builds like CentOS
+// Stream 9's 2.7.1 fail with "unrecognized option". It is passed only when
+// the caller reported support via NewVirtV2vInspector.
+func (i *VirtV2vInspector) addRelabelFlags(cmdArgs *cmdbuilder.CmdBuilder) {
+	cmdArgs.Add("--no-selinux-relabel")
+	cmdArgs.AddIf(i.noFstrimSupport, "--no-fstrim")
 }
 
 // Inspect uses virt-v2v-inspector to inspect a VM snapshot directly via VDDK
@@ -143,7 +159,7 @@ func (i *VirtV2vInspector) Inspect(
 			Flag("-it", "vddk").
 			FlagIf(thumbprint != "", "-io", fmt.Sprintf("vddk-thumbprint=%s", thumbprint)).
 			FlagIf(vddkLibDir != "", "-io", fmt.Sprintf("vddk-libdir=%s", vddkLibDir))
-		cmdArgs.Add("--no-selinux-relabel", "--no-fstrim")
+		i.addRelabelFlags(cmdArgs)
 
 		for _, baseDiskPath := range baseDiskPaths {
 			if baseDiskPath != "" {
@@ -180,7 +196,7 @@ func (i *VirtV2vInspector) Inspect(
 			}
 			cmdArgs.Add(session.NBDURL)
 		}
-		cmdArgs.Add("--no-selinux-relabel", "--no-fstrim")
+		i.addRelabelFlags(cmdArgs)
 	}
 
 	diskUnlock := resolveDiskUnlock(i.logger)

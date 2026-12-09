@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kubev2v/vm-migration-detective/internal/cmdbuilder"
 	"github.com/kubev2v/vm-migration-detective/internal/tlsconfig"
 	"github.com/kubev2v/vm-migration-detective/pkg/types"
 	"github.com/sirupsen/logrus"
@@ -87,7 +88,7 @@ func TestVirtV2vLogLine(t *testing.T) {
 // moref, as the domain lookup argument. The TLS config is valid and the
 // missing-name check should return before backend setup or network access.
 func TestInspect_MissingVMName_ReturnsError(t *testing.T) {
-	inspector := NewVirtV2vInspector("", logrus.New())
+	inspector := NewVirtV2vInspector("", logrus.New(), false)
 	diskInfo := &types.SnapshotDiskInfo{
 		ComputeResourcePath: "/dc/cluster/host",
 		BaseDiskPaths:       []string{"[ds] vm/vm.vmdk"},
@@ -103,5 +104,44 @@ func TestInspect_MissingVMName_ReturnsError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "VM name is required") {
 		t.Fatalf("expected VM-name-required error, got: %v", err)
+	}
+}
+
+// TestAddRelabelFlags guards the --no-fstrim conditional: the flag is a
+// downstream virt-v2v addition that upstream builds (e.g. CentOS Stream 9's
+// virt-v2v 2.7.1) reject with "unrecognized option", so it must only be
+// passed when the caller reported binary support.
+func TestAddRelabelFlags(t *testing.T) {
+	tests := []struct {
+		name            string
+		noFstrimSupport bool
+		wantArgs        []string
+	}{
+		{
+			name:            "unsupported binary omits --no-fstrim",
+			noFstrimSupport: false,
+			wantArgs:        []string{"--no-selinux-relabel"},
+		},
+		{
+			name:            "supported binary passes --no-fstrim",
+			noFstrimSupport: true,
+			wantArgs:        []string{"--no-selinux-relabel", "--no-fstrim"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inspector := NewVirtV2vInspector("", logrus.New(), tt.noFstrimSupport)
+			builder := cmdbuilder.New()
+			inspector.addRelabelFlags(builder)
+			got := builder.Args()
+			if len(got) != len(tt.wantArgs) {
+				t.Fatalf("args = %v, want %v", got, tt.wantArgs)
+			}
+			for i := range tt.wantArgs {
+				if got[i] != tt.wantArgs[i] {
+					t.Fatalf("args = %v, want %v", got, tt.wantArgs)
+				}
+			}
+		})
 	}
 }
