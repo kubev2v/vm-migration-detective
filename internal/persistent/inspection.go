@@ -58,12 +58,11 @@ type Inspector struct {
 // NewInspector creates a new Inspector that supports both inspection methods
 // virtInspectorPath: path to virt-inspector executable (uses system PATH if empty)
 // virtV2vInspectorPath: path to virt-v2v-inspector executable (uses system PATH if empty)
-// timeout: timeout for virt-inspector operations (defaults to 5 minutes if zero)
 // credentials: vCenter access credentials
 // logger: logger instance for logging (can be nil)
 // db: database implementation provided by caller (can be nil for memory-only caching)
 // vddkLibDir: path to VDDK library directory (required, cannot be empty)
-func NewInspector(virtInspectorPath string, virtV2vInspectorPath string, timeout time.Duration, credentials Credentials, logger *logrus.Logger, db DB, vddkLibDir string) (*Inspector, error) {
+func NewInspector(virtInspectorPath string, virtV2vInspectorPath string, credentials Credentials, logger *logrus.Logger, db DB, vddkLibDir string) (*Inspector, error) {
 	// Set VDDK library directory for internal use
 	// Caller must provide vddkLibDir - no fallback to default locations
 	vddk.SetLibDir(vddkLibDir)
@@ -75,7 +74,7 @@ func NewInspector(virtInspectorPath string, virtV2vInspectorPath string, timeout
 	}
 
 	return &Inspector{
-		virtInspector:      inspection.NewVirtInspector(virtInspectorPath, timeout, logger),
+		virtInspector:      inspection.NewVirtInspector(virtInspectorPath, logger),
 		virtV2vInspector:   inspection.NewVirtV2vInspector(virtV2vInspectorPath, logger),
 		db:                 db,
 		credentials:        credentials,

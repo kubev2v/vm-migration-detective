@@ -34,7 +34,9 @@ type DetectorConfig struct {
 	VirtInspectorPath *string
 	// VirtV2vInspectorPath is the path to virt-v2v-inspector executable (optional, uses system PATH if nil)
 	VirtV2vInspectorPath *string
-	// Timeout for virt-inspector operations (optional, defaults to 30 minutes if nil)
+	// Timeout is retained for source compatibility with existing callers.
+	// Deprecated: virt-inspector timeout and cancellation are controlled by
+	// the context passed to Detect.
 	Timeout *time.Duration
 	// Logger for logging (optional, can be nil)
 	Logger *logrus.Logger
@@ -96,17 +98,10 @@ func NewDetector(config DetectorConfig) (*Detector, error) {
 		virtV2vInspectorPath = *config.VirtV2vInspectorPath
 	}
 
-	// Set default timeout if not provided
-	timeout := 30 * time.Minute
-	if config.Timeout != nil {
-		timeout = *config.Timeout
-	}
-
 	// Create the inspector internally
 	inspector, err := persistent.NewInspector(
 		virtInspectorPath,
 		virtV2vInspectorPath,
-		timeout,
 		config.Credentials,
 		config.Logger,
 		config.DB,
