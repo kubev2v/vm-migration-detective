@@ -21,21 +21,17 @@ const UseVirtV2VOpen = false
 // Inspector handles VM inspection operations
 type VirtInspector struct {
 	virtInspectorPath string
-	timeout           time.Duration
 	logger            *logrus.Logger
 }
 
-// NewInspector creates a new Inspector instance
-func NewVirtInspector(virtInspectorPath string, timeout time.Duration, logger *logrus.Logger) *VirtInspector {
+// NewInspector creates a new Inspector instance.
+// Inspection runs until it completes or the caller's context is cancelled.
+func NewVirtInspector(virtInspectorPath string, logger *logrus.Logger) *VirtInspector {
 	if virtInspectorPath == "" {
 		virtInspectorPath = "virt-inspector" // Use system PATH
 	}
-	if timeout == 0 {
-		timeout = 5 * time.Minute
-	}
 	return &VirtInspector{
 		virtInspectorPath: virtInspectorPath,
-		timeout:           timeout,
 		logger:            logger,
 	}
 }
@@ -96,11 +92,8 @@ func (i *VirtInspector) attemptInspect(
 			"vcenter_url":    vcenterURL,
 		}).Info("Running virt-inspector using virt-v2v-open (VDDK + snapshot)")
 
-		openCtx, cancel := context.WithTimeout(ctx, i.timeout)
-		defer cancel()
-
 		v2vSession, err := OpenWithVirtV2V(
-			openCtx,
+			ctx,
 			vmMoref,
 			snapshotMoref,
 			vcenterURL,
@@ -144,9 +137,6 @@ func (i *VirtInspector) attemptInspect(
 			"base_disk_paths": baseDiskPaths,
 		}).Info("Queried base disk paths from vSphere")
 
-		openCtx, cancel := context.WithTimeout(ctx, i.timeout)
-		defer cancel()
-
 		// Start one NBDkit session per disk
 		var nbdkitSessions []*NBDKitSession
 
@@ -157,7 +147,7 @@ func (i *VirtInspector) attemptInspect(
 			}).Debug("Starting NBDkit session for disk")
 
 			nbdkitSession, err := openWithNBDKit(
-				openCtx, diskInfo.VMMoref, diskInfo.SnapshotMoref, baseDiskPath,
+				ctx, diskInfo.VMMoref, diskInfo.SnapshotMoref, baseDiskPath,
 				vcenterURL, username, password, tlsConfig, vsphereClient, i.logger,
 			)
 			if err != nil {
@@ -192,9 +182,6 @@ func (i *VirtInspector) attemptInspect(
 	}
 	defer sessionCloser()
 
-	inspectCtx, cancel := context.WithTimeout(ctx, i.timeout)
-	defer cancel()
-
 	i.logger.WithFields(logrus.Fields{
 		"nbd_urls":   nbdURLs,
 		"disk_count": len(nbdURLs),
@@ -214,7 +201,16 @@ func (i *VirtInspector) attemptInspect(
 	}
 
 	// XML goes to stdout, debug logs to stderr.
-	stdout, stderr, err := diskArgs.RunSeparate(inspectCtx, i.virtInspectorPath, nil)
+	stdout, stderr, err := diskArgs.RunSeparate(ctx, i.virtInspectorPath, nil)
+	if cancelled := cancellationError(ctx, fmt.Sprintf("virt-inspector on %d disk(s)", len(nbdURLs))); cancelled != nil {
+		if i.logger != nil {
+			i.logger.WithFields(logrus.Fields{
+				"nbd_urls":   nbdURLs,
+				"disk_count": len(nbdURLs),
+			}).Error("virt-inspector cancelled")
+		}
+		return nil, cancelled
+	}
 
 	// Log stderr (debug output) separately
 	if len(stderr) > 0 && i.logger != nil {
@@ -373,9 +369,6 @@ func parseInspectionXML(xmlData []byte) (*types.VirtInspectorXML, error) {
 // InspectLocal runs virt-inspector directly on locally-mounted disk files.
 // The args slice contains the disk arguments (e.g. ["-a", "/path.vhdx", "--format=vhdx"]).
 func (i *VirtInspector) InspectLocal(ctx context.Context, diskArgs []string) (*types.VirtInspectorXML, error) {
-	inspectCtx, cancel := context.WithTimeout(ctx, i.timeout)
-	defer cancel()
-
 	if i.logger != nil {
 		i.logger.WithField("disk_args", diskArgs).Info("Running virt-inspector on local disk(s)")
 	}
@@ -393,7 +386,10 @@ func (i *VirtInspector) InspectLocal(ctx context.Context, diskArgs []string) (*t
 		cmd.Add(args...)
 	}
 
-	stdout, stderr, err := cmd.RunSeparate(inspectCtx, i.virtInspectorPath, nil)
+	stdout, stderr, err := cmd.RunSeparate(ctx, i.virtInspectorPath, nil)
+	if cancelled := cancellationError(ctx, "virt-inspector (local)"); cancelled != nil {
+		return nil, cancelled
+	}
 
 	if len(stderr) > 0 && i.logger != nil {
 		i.logger.WithField("stderr", string(stderr)).Debug("virt-inspector stderr output (local)")

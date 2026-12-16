@@ -1,8 +1,11 @@
 package inspection
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestIsEncryptedDiskError_GarbledOutput(t *testing.T) {
@@ -166,5 +169,29 @@ libguestfs: error: same error`
 	got := extractErrorSummary(stderr)
 	if count := strings.Count(got, "same error"); count != 1 {
 		t.Errorf("expected 1 occurrence of 'same error', got %d in %q", count, got)
+	}
+}
+
+func TestCancellationError(t *testing.T) {
+	if err := cancellationError(context.Background(), "virt-inspector"); err != nil {
+		t.Errorf("live context must not produce an error, got: %v", err)
+	}
+
+	expired, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer cancel()
+	<-expired.Done()
+
+	err := cancellationError(expired, "virt-inspector on 6 disk(s)")
+	if err == nil {
+		t.Fatal("cancelled context must produce an error")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error must wrap the context cause, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "virt-inspector on 6 disk(s) was cancelled") {
+		t.Errorf("unexpected message: %v", err)
+	}
+	if strings.Contains(strings.ToLower(err.Error()), "encrypt") {
+		t.Errorf("cancellation must not be described as encryption, got: %v", err)
 	}
 }

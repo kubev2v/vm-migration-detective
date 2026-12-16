@@ -1,9 +1,21 @@
 package inspection
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 )
+
+// cancellationError reports a cancelled inspection context, or nil when the
+// context is still live. It must be consulted before isEncryptedDiskError: a
+// tool killed mid-run leaves partial output that the heuristic matches.
+func cancellationError(ctx context.Context, label string) error {
+	if ctx.Err() == nil {
+		return nil
+	}
+	return fmt.Errorf("%s was cancelled: %w", label, ctx.Err())
+}
 
 // isEncryptedDiskError returns (true, reason) when the output looks like an
 // encrypted-disk failure, or (false, "") otherwise. The reason string names
